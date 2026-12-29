@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<title>Spinning Fans</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%231d4ed8'/%3E%3Cg fill='%23fde047'%3E%3Cellipse cx='32' cy='18' rx='7' ry='14'/%3E%3Cellipse cx='32' cy='18' rx='7' ry='14' transform='rotate(120 32 32)'/%3E%3Cellipse cx='32' cy='18' rx='7' ry='14' transform='rotate(240 32 32)'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='6' fill='%23f97316'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #bfe3ff;
+    --fan: #2563eb;
+    --ink: #0f172a;
+    --panel: rgba(255,255,255,0.94);
+    --accent: #1d4ed8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    background: #eaf4ff;
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+  }
+  button, input { font: inherit; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  [hidden] { display: none !important; }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    min-height: 64px; min-width: 64px;
+    border: 3px solid #0f172a;
+    border-radius: 18px;
+    background: #ffffff;
+    color: #0f172a;
+    font-weight: 800;
+    font-size: 20px;
+    padding: 6px 14px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 4px 0 #0f172a;
+    transition: transform .08s ease, background .15s ease;
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #0f172a; }
+  .btn:focus-visible { outline: 4px solid #f59e0b; outline-offset: 3px; }
+  .btn[aria-pressed="true"] { background: #fde047; }
+  .btn svg { width: 30px; height: 30px; flex: none; }
+  .btn .lbl { white-space: nowrap; }
+
+  /* ---------- picker ---------- */
+  #picker {
+    position: fixed; inset: 0;
+    overflow: auto;
+    background: linear-gradient(180deg, #dbeafe 0%, #fef9c3 100%);
+    padding: max(12px, env(safe-area-inset-top)) 16px 24px;
+  }
+  #picker h1 {
+    margin: 8px 0 4px; text-align: center;
+    font-size: clamp(30px, 5vw, 52px); color: #1e3a8a;
+  }
+  #picker .sub { margin: 0 0 14px; text-align: center; font-size: clamp(18px, 2.4vw, 26px); font-weight: 700; color: #334155; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    max-width: 1200px; margin: 0 auto;
+  }
+  .card {
+    min-height: 64px;
+    border: 4px solid #0f172a; border-radius: 26px;
+    background: #fff;
+    box-shadow: 0 6px 0 #0f172a;
+    padding: 10px 10px 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    transition: transform .08s ease;
+  }
+  .card:active { transform: translateY(4px); box-shadow: 0 2px 0 #0f172a; }
+  .card:focus-visible { outline: 5px solid #f59e0b; outline-offset: 3px; }
+  .card .prev { width: 100%; aspect-ratio: 1 / 1; max-height: 240px; display: flex; align-items: center; justify-content: center; border-radius: 18px; overflow: hidden; }
+  .card .prev svg { width: 92%; height: 92%; }
+  .card .name { font-size: clamp(20px, 2.2vw, 28px); font-weight: 800; color: #0f172a; }
+  .card[data-fan="neon"] .prev { background: #0b1026; }
+  .card[data-fan="box"] .prev { background: #e0f2fe; }
+  .card[data-fan="ceiling"] .prev { background: #fef3c7; }
+  .card[data-fan="pinwheel"] .prev { background: #dcfce7; }
+  .card[data-fan="turbine"] .prev { background: #ede9fe; }
+
+  /* ---------- stage ---------- */
+  #stage { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
+  #fanWrap {
+    position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #fanHost { width: 100px; height: 100px; }
+  #fanHost svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .rotor { will-change: transform; }
+
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 10px; padding: max(10px, env(safe-area-inset-top)) 12px 0;
+    pointer-events: none;
+  }
+  #topbar .btn { pointer-events: auto; }
+  .topright { display: flex; gap: 10px; }
+
+  #controls {
+    position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(980px, calc(100% - 20px));
+    background: var(--panel);
+    border: 3px solid #0f172a; border-radius: 24px;
+    padding: 10px;
+    display: flex; flex-direction: column; gap: 10px;
+    box-shadow: 0 6px 0 rgba(15,23,42,0.85);
+  }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .presets { display: flex; gap: 10px; flex: none; }
+  .presets .btn { flex: 1; min-width: 110px; }
+  .sliderWrap {
+    flex: 1; min-width: 120px; height: 64px;
+    display: flex; align-items: center; padding: 0 14px;
+    border: 3px solid #0f172a; border-radius: 18px; background: #f1f5f9;
+  }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 64px; margin: 0; background: transparent; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: #cbd5e1; border: 2px solid #0f172a; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 44px; margin-top: -16px; border-radius: 50%; background: #f97316; border: 3px solid #0f172a; }
+  input[type=range]::-moz-range-track { height: 16px; border-radius: 8px; background: #cbd5e1; border: 2px solid #0f172a; }
+  input[type=range]::-moz-range-thumb { width: 40px; height: 40px; border-radius: 50%; background: #f97316; border: 3px solid #0f172a; }
+  input[type=range]:focus-visible { outline: 4px solid #f59e0b; outline-offset: 2px; border-radius: 12px; }
+  .actions { justify-content: space-between; }
+  .actions .btn { flex: 1; }
+
+  #topbar, #controls, #colorsPanel { transition: opacity .6s ease; }
+  body.ui-hidden #topbar, body.ui-hidden #controls, body.ui-hidden #colorsPanel { opacity: 0; pointer-events: none; }
+  body.ui-hidden #topbar .btn, body.ui-hidden #controls *, body.ui-hidden #colorsPanel * { pointer-events: none; }
+
+  /* ---------- colors panel ---------- */
+  #colorsPanel {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--controlsH, 170px) + 22px);
+    width: min(760px, calc(100% - 20px));
+    background: #ffffff;
+    border: 3px solid #0f172a; border-radius: 24px;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+    box-shadow: 0 6px 0 rgba(15,23,42,0.85);
+  }
+  .crow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .crow .clabel { font-weight: 800; font-size: 20px; min-width: 150px; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; }
+  .swatch {
+    width: 64px; height: 64px; border-radius: 16px;
+    border: 3px solid #0f172a; box-shadow: 0 3px 0 #0f172a; padding: 0;
+  }
+  .swatch[aria-pressed="true"] { outline: 5px solid #f97316; outline-offset: 2px; }
+  .swatch:focus-visible { outline: 4px solid #f59e0b; outline-offset: 3px; }
+  .pickerLbl {
+    width: 64px; height: 64px; border-radius: 16px; border: 3px dashed #0f172a;
+    display: inline-flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  }
+  .pickerLbl input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+  .pickerLbl span { font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
+  #colorsDone { margin-left: auto; }
+
+  /* ---------- fullscreen ---------- */
+  #fsExit {
+    position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px;
+    z-index: 5;
+    transition: opacity .4s ease;
+  }
+  #fsExit.faded { opacity: 0; pointer-events: none; }
+  body.is-fs #topbar, body.is-fs #controls, body.is-fs #colorsPanel { display: none !important; }
+  body.pseudo-fs { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+  /* short screens: tighten the control panel so the fan stays big */
+  @media (max-height: 700px) {
+    #controls { gap: 8px; padding: 8px; }
+    .row { gap: 8px; }
+  }
+  @media (max-width: 760px) {
+    .actions { display: grid; grid-template-columns: repeat(4, 1fr); }
+    #colorsPanel {
+      top: calc(max(10px, env(safe-area-inset-top)) + 74px);
+      bottom: max(10px, env(safe-area-inset-bottom));
+      overflow: auto;
+      z-index: 4;
+      justify-content: flex-start;
+    }
+    .row.speed { flex-direction: column; align-items: stretch; }
+    .presets .btn { min-width: 0; }
+    .sliderWrap { width: 100%; }
+    .actions .btn { min-width: 0; padding-left: 4px; padding-right: 4px; }
+    .btn .lbl { font-size: 18px; }
+    .crow .clabel { min-width: 100%; }
+    #colorsDone { margin-left: 0; }
+  }
+  /* phones: keep all five fan cards on screen without scrolling */
+  @media (max-width: 600px) {
+    #picker h1 { margin-top: 2px; }
+    #picker .sub { margin-bottom: 8px; }
+    .cards { gap: 10px; }
+    .card { padding: 6px 6px 8px; }
+    .card .prev { aspect-ratio: auto; height: clamp(84px, 17vh, 140px); }
+    .card .name { font-size: 19px; }
+  }
+  @media (max-width: 520px) {
+    .btn { font-size: 17px; padding: 4px 8px; border-radius: 14px; }
+    .btn svg { width: 26px; height: 26px; }
+    #topbar .btn .lbl { display: none; }
+    #topbar .btn { padding: 4px 12px; }
+    .actions .btn .lbl { font-size: 16px; }
+    .cards { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  }
+  @media (max-width: 600px) {
+    .actions .btn { flex-direction: column; gap: 2px; }
+    .actions .btn .lbl { font-size: 15px; }
+    /* colors: 4 swatches per row; the custom picker shares the label line so everything fits */
+    #colorsPanel { padding: 8px 10px; gap: 4px; }
+    #colorsPanel .crow { display: grid; grid-template-columns: repeat(4, 64px); justify-content: space-between; gap: 8px 6px; align-items: center; }
+    #colorsPanel .clabel { grid-column: 1 / 4; grid-row: 1; min-width: 0; }
+    #colorsPanel .swatches { display: contents; }
+    #colorsPanel .pickerLbl { grid-column: 4; grid-row: 1; justify-self: end; }
+    #colorsPanel { position: absolute; }
+    #colorsDone { position: absolute; margin: 0; top: 8px; right: 84px; min-width: 104px; padding-left: 8px; padding-right: 8px; }
+  }
+  @media (max-width: 600px) and (max-height: 600px) {
+    /* very small phones: smaller swatches grid still keeps 64px targets */
+    #colorsPanel { padding: 8px; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= PICKER ================= -->
+<section id="picker" aria-label="Choose a fan">
+  <h1>Spinning Fans</h1>
+  <p class="sub">Tap a fan to watch it spin!</p>
+  <div class="cards" id="cards"></div>
+</section>
+
+<!-- ================= STAGE ================= -->
+<section id="stage" class="hidden" aria-label="Fan">
+  <div id="fanWrap"><div id="fanHost"></div></div>
+
+  <div id="topbar">
+    <button class="btn" id="backBtn" aria-label="Back to fans">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 L7 12 L15 20" fill="none" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="lbl">Fans</span>
+    </button>
+    <div class="topright">
+      <button class="btn" id="hideBtn" aria-pressed="false" aria-label="Hide controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 C6 5 18 5 22 12 C18 19 6 19 2 12 Z" fill="none" stroke="#0f172a" stroke-width="2.5"/><circle cx="12" cy="12" r="3.5" fill="#0f172a"/><path d="M4 20 L20 4" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <span class="lbl">Hide controls</span>
+      </button>
+      <button class="btn" id="fsBtn" aria-label="Fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="lbl">Fullscreen</span>
+      </button>
+    </div>
+  </div>
+
+  <button class="btn hidden" id="fsExit" aria-label="Exit fullscreen">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 V9 H4 M20 9 H15 V4 M15 20 V15 H20 M4 15 H9 V20" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="lbl">Exit</span>
+  </button>
+
+  <div id="colorsPanel" class="hidden" role="dialog" aria-label="Colors">
+    <div class="crow">
+      <span class="clabel">Fan color</span>
+      <div class="swatches" id="fanSwatches"></div>
+      <label class="pickerLbl" aria-label="Pick any fan color"><span>+</span><input type="color" id="fanPicker" value="#2563eb" aria-label="Pick any fan color"></label>
+    </div>
+    <div class="crow">
+      <span class="clabel">Background</span>
+      <div class="swatches" id="bgSwatches"></div>
+      <label class="pickerLbl" aria-label="Pick any background color"><span>+</span><input type="color" id="bgPicker" value="#bfe3ff" aria-label="Pick any background color"></label>
+      <button class="btn" id="colorsDone"><span class="lbl">Done</span></button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div class="row speed">
+      <div class="presets" role="group" aria-label="Speed">
+        <button class="btn preset" data-speed="25" aria-pressed="false">Slow</button>
+        <button class="btn preset" data-speed="55" aria-pressed="true">Medium</button>
+        <button class="btn preset" data-speed="100" aria-pressed="false">Fast</button>
+      </div>
+      <div class="sliderWrap">
+        <input type="range" id="speedSlider" min="5" max="100" step="1" value="55" aria-label="Speed slider">
+      </div>
+    </div>
+    <div class="row actions">
+      <button class="btn" id="reverseBtn" aria-label="Reverse direction">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 H16 A4 4 0 0 1 16 17 H14" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round"/><path d="M7 5 L3 9 L7 13" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 15 H8" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round" opacity="0"/><path d="M17 13 L21 17 L17 21" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -4)"/></svg>
+        <span class="lbl">Reverse</span>
+      </button>
+      <button class="btn" id="pauseBtn" aria-pressed="false" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true" id="pauseIcon"><rect x="6" y="4" width="4.5" height="16" rx="1.5" fill="#0f172a"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.5" fill="#0f172a"/></svg>
+        <span class="lbl" id="pauseLbl">Pause</span>
+      </button>
+      <button class="btn" id="soundBtn" aria-pressed="false" aria-label="Sound off">
+        <svg viewBox="0 0 24 24" aria-hidden="true" id="soundIcon"></svg>
+        <span class="lbl" id="soundLbl">Sound off</span>
+      </button>
+      <button class="btn" id="colorsBtn" aria-pressed="false" aria-label="Colors">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="#0f172a" stroke-width="2.5"/><circle cx="8" cy="9" r="2" fill="#ef4444"/><circle cx="15" cy="8" r="2" fill="#facc15"/><circle cx="16" cy="14" r="2" fill="#22c55e"/><circle cx="9" cy="15.5" r="2" fill="#3b82f6"/></svg>
+        <span class="lbl">Colors</span>
+      </button>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ================= storage (guarded) ================= */
+  var STORE_KEY = "fanStimToy.v1";
+  function loadStore() {
+    try {
+      var raw = window.localStorage.getItem(STORE_KEY);
+      if (!raw) return {};
+      var o = JSON.parse(raw);
+      return (o && typeof o === "object") ? o : {};
+    } catch (e) { return {}; }
+  }
+  function saveStore() {
+    try {
+      window.localStorage.setItem(STORE_KEY, JSON.stringify({
+        fan: state.fan, fanColor: state.fanColor, bg: state.bg,
+        speed: state.speed, muted: state.muted, dir: state.dir
+      }));
+    } catch (e) { /* storage blocked: ignore */ }
+  }
+
+  /* ================= fans ================= */
+  // Each fan: build() returns SVG markup. Parts marked class "tint" take the fan color.
+  var FANS = [
+    { id: "box", name: "Box Fan", color: "#2563eb", build: boxFan },
+    { id: "ceiling", name: "Ceiling Fan", color: "#b45309", build: ceilingFan },
+    { id: "pinwheel", name: "Pinwheel", color: "#ec4899", build: pinwheel },
+    { id: "turbine", name: "Jet Turbine", color: "#7c3aed", build: turbine },
+    { id: "neon", name: "Neon Fan", color: "#22d3ee", build: neonFan }
+  ];
+  function fanById(id) { for (var i = 0; i < FANS.length; i++) if (FANS[i].id === id) return FANS[i]; return null; }
+
+  function svgOpen(extra) {
+    return '<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + (extra || "");
+  }
+  function blades(n, draw, startDeg) {
+    var s = "";
+    for (var i = 0; i < n; i++) {
+      var a = (startDeg || 0) + i * 360 / n;
+      s += '<g transform="rotate(' + a.toFixed(2) + ' 200 200)">' + draw(i) + '</g>';
+    }
+    return s;
+  }
+
+  // 1. Classic 3-blade box fan with a square housing and grille
+  function boxFan() {
+    var blade = '<path class="tint" d="M200 196 C176 170 168 120 186 78 C196 56 226 58 228 84 C230 120 220 166 206 196 Z" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>' +
+                '<path d="M196 176 C188 146 188 112 196 86" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="6" stroke-linecap="round"/>';
+    var grille = "";
+    [34, 62, 90, 118, 146].forEach(function (r) {
+      grille += '<circle cx="200" cy="200" r="' + r + '" fill="none" stroke="#334155" stroke-opacity="0.55" stroke-width="3"/>';
+    });
+    for (var k = 0; k < 12; k++) {
+      grille += '<line x1="200" y1="200" x2="200" y2="40" stroke="#334155" stroke-opacity="0.45" stroke-width="3" transform="rotate(' + (k * 30) + ' 200 200)"/>';
+    }
+    return svgOpen(
+      '<defs><clipPath id="boxClip"><circle cx="200" cy="200" r="160"/></clipPath></defs>'
+    ) +
+      '<rect x="14" y="14" width="372" height="372" rx="34" fill="#f8fafc" stroke="#0f172a" stroke-width="8"/>' +
+      '<rect x="30" y="30" width="340" height="340" rx="24" fill="#e2e8f0" stroke="#94a3b8" stroke-width="3"/>' +
+      '<circle cx="200" cy="200" r="164" fill="#f1f5f9" stroke="#0f172a" stroke-width="6"/>' +
+      '<g class="rotor" clip-path="url(#boxClip)">' + blades(3, function () { return blade; }) + '</g>' +
+      '<g clip-path="url(#boxClip)">' + grille + '</g>' +
+      '<circle cx="200" cy="200" r="26" fill="#f8fafc" stroke="#0f172a" stroke-width="5"/>' +
+      '<circle cx="200" cy="200" r="10" class="tint"/>' +
+      '<circle cx="44" cy="44" r="6" fill="#94a3b8"/><circle cx="356" cy="44" r="6" fill="#94a3b8"/>' +
+      '<circle cx="44" cy="356" r="6" fill="#94a3b8"/><circle cx="356" cy="356" r="6" fill="#94a3b8"/>' +
+      '</svg>';
+  }
+
+  // 2. Five-blade ceiling fan
+  function ceilingFan() {
+    var blade = '<path class="tint" d="M186 176 C176 140 174 80 182 40 C186 22 214 22 218 40 C226 80 224 140 214 176 Z" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>' +
+                '<path d="M200 150 L200 48" stroke="#ffffff" stroke-opacity="0.35" stroke-width="5" stroke-linecap="round"/>' +
+                '<rect x="192" y="160" width="16" height="26" rx="4" fill="#475569" stroke="#0f172a" stroke-width="3"/>';
+    return svgOpen() +
+      '<g class="rotor">' + blades(5, function () { return blade; }) + '</g>' +
+      '<circle cx="200" cy="200" r="40" fill="#f8fafc" stroke="#0f172a" stroke-width="6"/>' +
+      '<circle cx="200" cy="200" r="26" class="tint" stroke="#0f172a" stroke-width="3"/>' +
+      '<circle cx="192" cy="192" r="7" fill="#ffffff" fill-opacity="0.6"/>' +
+      '</svg>';
+  }
+
+  // 3. Pinwheel: 8 folded vanes, alternating fan color and lighter/partner colors, on a stick
+  function pinwheel() {
+    var vane = function (i) {
+      var cls = (i % 2 === 0) ? 'class="tint"' : 'class="tint2"';
+      return '<path ' + cls + ' d="M200 200 L200 44 A78 78 0 0 1 262 78 Z" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>' +
+             '<path d="M200 200 L262 78" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4"/>';
+    };
+    return svgOpen() +
+      '<rect x="192" y="200" width="16" height="196" rx="8" fill="#f59e0b" stroke="#0f172a" stroke-width="4"/>' +
+      '<g class="rotor">' + blades(8, vane) + '</g>' +
+      '<circle cx="200" cy="200" r="18" fill="#fde047" stroke="#0f172a" stroke-width="5"/>' +
+      '<circle cx="200" cy="200" r="6" fill="#ef4444"/>' +
+      '</svg>';
+  }
+
+  // 4. Jet turbine: many thin swept blades inside a ring
+  function turbine() {
+    var blade = '<path class="tint" d="M200 176 C214 150 226 112 222 70 C236 92 240 140 214 180 Z" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round"/>';
+    return svgOpen(
+      '<defs><radialGradient id="coneG" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#94a3b8"/></radialGradient></defs>'
+    ) +
+      '<circle cx="200" cy="200" r="186" fill="#e2e8f0" stroke="#0f172a" stroke-width="8"/>' +
+      '<circle cx="200" cy="200" r="170" fill="#1e293b"/>' +
+      '<g class="rotor">' + blades(15, function () { return blade; }) + '</g>' +
+      '<circle cx="200" cy="200" r="172" fill="none" stroke="#64748b" stroke-width="4"/>' +
+      '<circle cx="200" cy="200" r="46" fill="url(#coneG)" stroke="#0f172a" stroke-width="5"/>' +
+      '<circle cx="200" cy="200" r="14" class="tint" stroke="#0f172a" stroke-width="3"/>' +
+      '</svg>';
+  }
+
+  // 5. Glowing neon fan: curved glowing blades on a dark disc
+  function neonFan() {
+    var blade = '<path class="tint neonGlow" d="M200 184 C150 170 118 130 128 84 C132 66 156 62 164 80 C176 108 190 140 206 168 Z" fill-opacity="0.9" stroke="#ffffff" stroke-opacity="0.8" stroke-width="3" stroke-linejoin="round"/>';
+    return svgOpen(
+      '<defs><filter id="neonBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+    ) +
+      '<circle cx="200" cy="200" r="190" fill="#0b1026" stroke="#0f172a" stroke-width="6"/>' +
+      '<circle class="tint" cx="200" cy="200" r="178" fill="none" stroke-width="6" filter="url(#neonBlur)" opacity="0.9"/>' +
+      '<g class="rotor" filter="url(#neonBlur)">' + blades(6, function () { return blade; }) + '</g>' +
+      '<circle cx="200" cy="200" r="30" fill="#0b1026" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3"/>' +
+      '<circle class="tint" cx="200" cy="200" r="14" filter="url(#neonBlur)"/>' +
+      '</svg>';
+  }
+
+  /* ================= color helpers ================= */
+  function hexToRgb(h) {
+    h = String(h || "").replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+  function rgbToHex(c) {
+    function p(v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? "0" : "") + v.toString(16); }
+    return "#" + p(c.r) + p(c.g) + p(c.b);
+  }
+  function mix(a, b, t) {
+    var A = hexToRgb(a), B = hexToRgb(b);
+    return rgbToHex({ r: A.r + (B.r - A.r) * t, g: A.g + (B.g - A.g) * t, b: A.b + (B.b - A.b) * t });
+  }
+  function isHex(h) { return typeof h === "string" && /^#[0-9a-fA-F]{6}$/.test(h); }
+  function luminance(h) {
+    var c = hexToRgb(h); if (!c) return 1;
+    function f(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+
+  /* ================= state ================= */
+  var saved = loadStore();
+  var state = {
+    fan: fanById(saved.fan) ? saved.fan : null,
+    fanColor: isHex(saved.fanColor) ? saved.fanColor : null,   // null = fan's own default color
+    bg: isHex(saved.bg) ? saved.bg : "#bfe3ff",
+    speed: (typeof saved.speed === "number" && isFinite(saved.speed)) ? Math.max(5, Math.min(100, Math.round(saved.speed))) : 55,
+    muted: saved.muted === false ? false : true,
+    dir: saved.dir === -1 ? -1 : 1,
+    paused: false,
+    screen: "picker",
+    hideMode: false,
+    fs: false,
+    pseudoFs: false
+  };
+
+  // Motion: angular velocity (rev/s, signed) eases toward a target. Time-based, frame-rate independent.
+  var motion = { angle: 0, vel: 0, reversing: false };
+  var MAX_RPS = 2.6;      // fast preset: well under strobe territory
+  var MIN_RPS = 0.25;
+  var TAU = 0.55;         // seconds; easing time constant
+
+  function speedToRps(s) {
+    s = Math.max(0, Math.min(100, s));
+    return MIN_RPS + (MAX_RPS - MIN_RPS) * (s / 100);
+  }
+
+  /* ================= DOM ================= */
+  var $ = function (id) { return document.getElementById(id); };
+  var picker = $("picker"), stage = $("stage"), fanHost = $("fanHost"), fanWrap = $("fanWrap");
+  var controls = $("controls"), topbar = $("topbar"), colorsPanel = $("colorsPanel");
+  var slider = $("speedSlider");
+
+  /* ================= picker ================= */
+  var cards = $("cards");
+  FANS.forEach(function (f) {
+    var b = document.createElement("button");
+    b.className = "card";
+    b.setAttribute("data-fan", f.id);
+    b.setAttribute("aria-label", f.name);
+    b.innerHTML = '<div class="prev">' + f.build() + '</div><span class="name">' + f.name + '</span>';
+    b.addEventListener("click", function () { openFan(f.id); });
+    cards.appendChild(b);
+  });
+  // preview rotors spin slowly via the same rAF loop (CSS-free, so easing rules stay in one place)
+  var previewAngle = 0;
+
+  /* ================= colors ================= */
+  var FAN_SWATCHES = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#2563eb", "#a855f7", "#ec4899", "#ffffff"];
+  var BG_SWATCHES = ["#bfe3ff", "#ffffff", "#fef08a", "#bbf7d0", "#0f172a", "#1e1b4b", "#fbcfe8", "#000000"];
+  function makeSwatches(host, list, kind) {
+    list.forEach(function (c) {
+      var b = document.createElement("button");
+      b.className = "swatch";
+      b.style.background = c;
+      b.setAttribute("data-color", c);
+      b.setAttribute("aria-pressed", "false");
+      b.setAttribute("aria-label", (kind === "fan" ? "Fan color " : "Background ") + c);
+      b.addEventListener("click", function () {
+        if (kind === "fan") setFanColor(c); else setBg(c);
+      });
+      host.appendChild(b);
+    });
+  }
+  makeSwatches($("fanSwatches"), FAN_SWATCHES, "fan");
+  makeSwatches($("bgSwatches"), BG_SWATCHES, "bg");
+
+  function currentFanColor() {
+    var f = fanById(state.fan);
+    return state.fanColor || (f ? f.color : "#2563eb");
+  }
+  function applyFanColor() {
+    var c = currentFanColor();
+    var light = luminance(c) > 0.8;
+    var partner = light ? "#94a3b8" : mix(c, "#ffffff", 0.55);
+    var hosts = [fanHost, cards];
+    hosts.forEach(function (h) {
+      var tints = h.querySelectorAll(".tint");
+      for (var i = 0; i < tints.length; i++) {
+        var el = tints[i];
+        // picker previews keep each fan's own default color unless the user picked a fan color
+        var card = el.closest ? el.closest(".card") : null;
+        var col = c;
+        if (card && !state.fanColor) { var f = fanById(card.getAttribute("data-fan")); col = f ? f.color : c; }
+        if (el.tagName === "circle" && el.getAttribute("fill") === "none" || el.classList.contains("ring")) el.setAttribute("stroke", col);
+        else if (el.getAttribute("fill") === "none") el.setAttribute("stroke", col);
+        else el.setAttribute("fill", col);
+      }
+      var t2 = h.querySelectorAll(".tint2");
+      for (var j = 0; j < t2.length; j++) {
+        var e2 = t2[j];
+        var card2 = e2.closest ? e2.closest(".card") : null;
+        var base = c;
+        if (card2 && !state.fanColor) { var f2 = fanById(card2.getAttribute("data-fan")); base = f2 ? f2.color : c; }
+        var p = luminance(base) > 0.8 ? "#94a3b8" : mix(base, "#ffffff", 0.55);
+        e2.setAttribute("fill", p);
+      }
+    });
+    $("fanPicker").value = c;
+    var sw = $("fanSwatches").children;
+    for (var k = 0; k < sw.length; k++) sw[k].setAttribute("aria-pressed", sw[k].getAttribute("data-color").toLowerCase() === c.toLowerCase() ? "true" : "false");
+  }
+  function setFanColor(c) { if (!isHex(c)) return; state.fanColor = c.toLowerCase(); applyFanColor(); saveStore(); }
+  function setBg(c) {
+    if (!isHex(c)) return;
+    state.bg = c.toLowerCase();
+    document.documentElement.style.setProperty("--bg", state.bg);
+    $("bgPicker").value = state.bg;
+    var sw = $("bgSwatches").children;
+    for (var k = 0; k < sw.length; k++) sw[k].setAttribute("aria-pressed", sw[k].getAttribute("data-color").toLowerCase() === state.bg.toLowerCase() ? "true" : "false");
+    saveStore();
+  }
+  $("fanPicker").addEventListener("input", function (e) { setFanColor(e.target.value); });
+  $("bgPicker").addEventListener("input", function (e) { setBg(e.target.value); });
+
+  /* ================= layout: fan as big as possible ================= */
+  function layout() {
+    var W = stage.clientWidth || window.innerWidth;
+    var H = stage.clientHeight || window.innerHeight;
+    var top = 0, bottom = 0;
+    if (!state.fs && !document.body.classList.contains("is-fs")) {
+      top = topbar.offsetHeight + 6;
+      bottom = controls.offsetHeight + 18;
+      document.documentElement.style.setProperty("--controlsH", controls.offsetHeight + "px");
+    } else {
+      top = 8; bottom = 8;
+    }
+    var availH = Math.max(80, H - top - bottom);
+    var size = Math.max(80, Math.min(W - 16, availH));
+    fanHost.style.width = size + "px";
+    fanHost.style.height = size + "px";
+    fanWrap.style.top = top + "px";
+    fanWrap.style.bottom = bottom + "px";
+  }
+  window.addEventListener("resize", layout);
+  window.addEventListener("orientationchange", function () { setTimeout(layout, 150); });
+
+  /* ================= screens ================= */
+  function openFan(id) {
+    var f = fanById(id);
+    if (!f) return;
+    state.fan = id;
+    state.screen = "fan";
+    state.paused = false;
+    fanHost.innerHTML = f.build();
+    // unique filter ids not needed: only one stage fan at a time, previews are separate SVGs.
+    // But duplicate ids across preview + stage: give stage ids a suffix.
+    uniquifyIds(fanHost, "-stage");
+    picker.classList.add("hidden");
+    stage.classList.remove("hidden");
+    motion.vel = 0;            // ease up from 0
+    motion.reversing = false;
+    updatePauseBtn();
+    applyFanColor();
+    syncSpeedUI();
+    closeColors();
+    saveStore();
+    layout();
+    wake();
+    unlockAudio();
+    if (!state.muted) startSound();
+  }
+  function uniquifyIds(host, suffix) {
+    var withId = host.querySelectorAll("[id]");
+    var map = {};
+    for (var i = 0; i < withId.length; i++) {
+      var old = withId[i].getAttribute("id");
+      map[old] = old + suffix;
+      withId[i].setAttribute("id", old + suffix);
+    }
+    var all = host.querySelectorAll("*");
+    for (var j = 0; j < all.length; j++) {
+      ["clip-path", "filter", "fill"].forEach(function (attr) {
+        var v = all[j].getAttribute(attr);
+        if (v && v.indexOf("url(#") === 0) {
+          var ref = v.slice(5, -1);
+          if (map[ref]) all[j].setAttribute(attr, "url(#" + map[ref] + ")");
+        }
+      });
+    }
+  }
+  function goBack() {
+    if (state.fs || state.pseudoFs) exitFs();
+    state.screen = "picker";
+    stage.classList.add("hidden");
+    picker.classList.remove("hidden");
+    closeColors();
+    document.body.classList.remove("ui-hidden");
+    fadeSound(true);
+  }
+  $("backBtn").addEventListener("click", goBack);
+
+  /* ================= speed controls ================= */
+  function syncSpeedUI() {
+    slider.value = String(state.speed);
+    var ps = document.querySelectorAll(".preset");
+    for (var i = 0; i < ps.length; i++) {
+      ps[i].setAttribute("aria-pressed", Number(ps[i].getAttribute("data-speed")) === state.speed ? "true" : "false");
+    }
+  }
+  function setSpeed(s) {
+    s = Math.round(Number(s));
+    if (!isFinite(s)) return;
+    state.speed = Math.max(5, Math.min(100, s));
+    syncSpeedUI();
+    saveStore();
+  }
+  var presets = document.querySelectorAll(".preset");
+  for (var pi = 0; pi < presets.length; pi++) {
+    presets[pi].addEventListener("click", function () {
+      setSpeed(this.getAttribute("data-speed"));
+      if (state.paused) { state.paused = false; updatePauseBtn(); }
+    });
+  }
+  slider.addEventListener("input", function () {
+    setSpeed(slider.value);
+    if (state.paused) { state.paused = false; updatePauseBtn(); }
+  });
+
+  /* ================= reverse / pause ================= */
+  $("reverseBtn").addEventListener("click", function () {
+    state.dir = -state.dir;
+    // If moving, ease down to 0 first, then the loop flips direction and eases up.
+    if (Math.abs(motion.vel) > 0.02) motion.reversing = true;
+    else motion.reversing = false;
+    saveStore();
+  });
+  function updatePauseBtn() {
+    var b = $("pauseBtn");
+    b.setAttribute("aria-pressed", state.paused ? "true" : "false");
+    b.setAttribute("aria-label", state.paused ? "Start" : "Pause");
+    $("pauseLbl").textContent = state.paused ? "Start" : "Pause";
+    $("pauseIcon").innerHTML = state.paused
+      ? '<path d="M7 4 L20 12 L7 20 Z" fill="#0f172a" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>'
+      : '<rect x="6" y="4" width="4.5" height="16" rx="1.5" fill="#0f172a"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.5" fill="#0f172a"/>';
+  }
+  $("pauseBtn").addEventListener("click", function () {
+    state.paused = !state.paused;
+    updatePauseBtn();
+  });
+
+  /* ================= sound (Web Audio, generated) ================= */
+  var audio = { ctx: null, gain: null, filter: null, src: null, ready: false, failed: false, wantOn: false };
+  function unlockAudio() {
+    if (audio.ctx || audio.failed) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { audio.failed = true; return; }
+      var ctx = new AC();
+      var len = Math.floor(ctx.sampleRate * 2);
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var d = buf.getChannelData(0);
+      // brown-ish noise: soft, no hiss
+      var last = 0;
+      for (var i = 0; i < len; i++) {
+        var w = Math.random() * 2 - 1;
+        last = (last + 0.02 * w) / 1.02;
+        d[i] = last * 3.5;
+      }
+      // crossfade loop ends to avoid clicks
+      var fade = Math.floor(ctx.sampleRate * 0.05);
+      for (var k = 0; k < fade; k++) {
+        var t = k / fade;
+        d[k] = d[k] * t + d[len - fade + k] * (1 - t);
+      }
+      var src = ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      var lp = ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = 400; lp.Q.value = 0.7;
+      var hp = ctx.createBiquadFilter();
+      hp.type = "highpass"; hp.frequency.value = 120;
+      var g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(ctx.destination);
+      src.start(0);
+      audio.ctx = ctx; audio.gain = g; audio.filter = lp; audio.src = src; audio.ready = true;
+    } catch (e) { audio.failed = true; }
+  }
+  function startSound() {
+    unlockAudio();
+    if (!audio.ready) return;
+    try { if (audio.ctx.state === "suspended") audio.ctx.resume(); } catch (e) {}
+    audio.wantOn = true;
+  }
+  function fadeSound(off) {
+    if (!audio.ready) return;
+    if (off) audio.wantOn = false;
+  }
+  function updateSound(dt) {
+    if (!audio.ready) return;
+    try {
+      var on = audio.wantOn && !state.muted && state.screen === "fan" && !document.hidden;
+      var spd = Math.min(1, Math.abs(motion.vel) / MAX_RPS);
+      var target = on ? 0.05 * (0.25 + 0.75 * spd) : 0;   // soft
+      var g = audio.gain.gain;
+      var cur = g.value;
+      var a = 1 - Math.exp(-dt / 0.25);
+      var next = cur + (target - cur) * a;
+      if (!isFinite(next)) next = 0;
+      g.setValueAtTime(Math.max(0, next), audio.ctx.currentTime);
+      audio.filter.frequency.setValueAtTime(300 + 900 * spd, audio.ctx.currentTime);
+    } catch (e) { /* ignore audio errors */ }
+  }
+  function updateSoundBtn() {
+    var b = $("soundBtn");
+    b.setAttribute("aria-pressed", state.muted ? "false" : "true");
+    b.setAttribute("aria-label", state.muted ? "Sound off" : "Sound on");
+    $("soundLbl").textContent = state.muted ? "Sound off" : "Sound on";
+    $("soundIcon").innerHTML = state.muted
+      ? '<path d="M4 9 H8 L13 5 V19 L8 15 H4 Z" fill="#0f172a"/><path d="M16 9 L21 15 M21 9 L16 15" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round"/>'
+      : '<path d="M4 9 H8 L13 5 V19 L8 15 H4 Z" fill="#0f172a"/><path d="M16 9 C18 11 18 13 16 15 M18.5 6.5 C22 9.5 22 14.5 18.5 17.5" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>';
+  }
+  $("soundBtn").addEventListener("click", function () {
+    state.muted = !state.muted;
+    updateSoundBtn();
+    if (!state.muted) startSound(); else fadeSound(true);
+    saveStore();
+  });
+
+  /* ================= colors panel ================= */
+  function openColors() {
+    colorsPanel.classList.remove("hidden");
+    $("colorsBtn").setAttribute("aria-pressed", "true");
+    layout();
+  }
+  function closeColors() {
+    colorsPanel.classList.add("hidden");
+    $("colorsBtn").setAttribute("aria-pressed", "false");
+  }
+  $("colorsBtn").addEventListener("click", function () {
+    if (colorsPanel.classList.contains("hidden")) openColors(); else closeColors();
+  });
+  $("colorsDone").addEventListener("click", closeColors);
+
+  /* ================= fullscreen ================= */
+  var fsExit = $("fsExit");
+  var fsExitTimer = null;
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function setFsUI(on) {
+    state.fs = on;
+    document.body.classList.toggle("is-fs", on);
+    if (on) {
+      closeColors();
+      fsExit.classList.remove("hidden");
+      showFsExit();
+    } else {
+      fsExit.classList.add("hidden");
+      clearTimeout(fsExitTimer);
+    }
+    layout();
+  }
+  function showFsExit() {
+    fsExit.classList.remove("faded");
+    clearTimeout(fsExitTimer);
+    fsExitTimer = setTimeout(function () { fsExit.classList.add("faded"); }, 2500);
+  }
+  function enterPseudo() { state.pseudoFs = true; document.body.classList.add("pseudo-fs"); setFsUI(true); }
+  function enterFs() {
+    var el = document.documentElement;
+    var req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) { enterPseudo(); return; }
+    try {
+      var p = req.call(el);
+      if (p && typeof p.then === "function") {
+        p.then(function () { setFsUI(true); }, function () { enterPseudo(); });
+      } else {
+        // webkit: event tells us; if nothing happens shortly, fall back
+        setTimeout(function () { if (!fsElement() && !state.pseudoFs) enterPseudo(); }, 400);
+      }
+    } catch (e) { enterPseudo(); }
+  }
+  function exitFs() {
+    if (state.pseudoFs) {
+      state.pseudoFs = false;
+      document.body.classList.remove("pseudo-fs");
+      setFsUI(false);
+      return;
+    }
+    var ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (ex && fsElement()) { try { var p = ex.call(document); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    setFsUI(false);
+  }
+  function onFsChange() {
+    if (state.pseudoFs) return;
+    setFsUI(!!fsElement());
+  }
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+  $("fsBtn").addEventListener("click", enterFs);
+  fsExit.addEventListener("click", function (e) { e.stopPropagation(); exitFs(); });
+  stage.addEventListener("pointerdown", function () {
+    if (document.body.classList.contains("is-fs")) showFsExit();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && (state.pseudoFs || state.fs || fsElement())) exitFs();
+  });
+
+  /* ================= hide controls ================= */
+  var idleTimer = null;
+  function scheduleHide() {
+    clearTimeout(idleTimer);
+    if (!state.hideMode || state.screen !== "fan") return;
+    idleTimer = setTimeout(function () {
+      if (state.hideMode && state.screen === "fan") document.body.classList.add("ui-hidden");
+    }, 4000);
+  }
+  function wake() {
+    document.body.classList.remove("ui-hidden");
+    scheduleHide();
+  }
+  ["pointerdown", "pointermove", "touchstart", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (state.hideMode) wake(); }, { passive: true });
+  });
+  $("hideBtn").addEventListener("click", function () {
+    state.hideMode = !state.hideMode;
+    $("hideBtn").setAttribute("aria-pressed", state.hideMode ? "true" : "false");
+    if (state.hideMode) scheduleHide();
+    else { clearTimeout(idleTimer); document.body.classList.remove("ui-hidden"); }
+  });
+
+  /* ================= animation loop ================= */
+  var lastT = null;
+  var rotorEls = [];
+  function rotors() {
+    return fanHost.querySelectorAll(".rotor");
+  }
+  function frame(now) {
+    if (lastT === null) lastT = now;
+    var dt = (now - lastT) / 1000;
+    lastT = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;   // clamp: no jump after a stall or hidden tab
+
+    // target velocity
+    var target;
+    if (state.screen !== "fan" || state.paused) target = 0;
+    else if (motion.reversing) target = 0;
+    else target = state.dir * speedToRps(state.speed);
+
+    var a = 1 - Math.exp(-dt / TAU);
+    motion.vel += (target - motion.vel) * a;
+    if (!isFinite(motion.vel)) motion.vel = 0;
+    if (motion.reversing && Math.abs(motion.vel) < 0.03) {
+      motion.reversing = false;   // reached (near) stop; now ease up the other way
+    }
+    if (Math.abs(motion.vel) < 0.003 && target === 0) motion.vel = 0;
+    motion.angle += motion.vel * 360 * dt;
+    if (!isFinite(motion.angle)) motion.angle = 0;
+    motion.angle = ((motion.angle % 360) + 360) % 360;
+
+    if (state.screen === "fan") {
+      var rs = rotors();
+      var tf = "rotate(" + motion.angle.toFixed(3) + " 200 200)";
+      for (var i = 0; i < rs.length; i++) rs[i].setAttribute("transform", tf);
+      // subtle motion softening at high speed
+      var sp = Math.abs(motion.vel) / MAX_RPS;
+      fanHost.style.filter = sp > 0.7 ? "blur(" + ((sp - 0.7) * 1.2).toFixed(2) + "px)" : "";
+    } else {
+      previewAngle = (previewAngle + 40 * dt) % 360;  // slow preview spin
+      var pr = cards.querySelectorAll(".rotor");
+      var ptf = "rotate(" + previewAngle.toFixed(2) + " 200 200)";
+      for (var j = 0; j < pr.length; j++) pr[j].setAttribute("transform", ptf);
+    }
+    updateSound(dt);
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener("visibilitychange", function () {
+    lastT = null;   // next frame starts fresh; dt clamp also protects
+    if (document.hidden) { try { if (audio.ready && audio.ctx.state === "running") audio.ctx.suspend(); } catch (e) {} }
+    else { try { if (audio.ready && audio.wantOn && !state.muted) audio.ctx.resume(); } catch (e) {} }
+  });
+
+  /* ================= init ================= */
+  setBg(state.bg);
+  applyFanColor();
+  syncSpeedUI();
+  updatePauseBtn();
+  updateSoundBtn();
+  requestAnimationFrame(frame);
+
+  // debug / test hook (read-only use)
+  window.FanToy = {
+    state: state,
+    motion: motion,
+    audio: audio,
+    speedToRps: speedToRps,
+    MAX_RPS: MAX_RPS
+  };
+})();
+</script>
+</body>
+</html>
